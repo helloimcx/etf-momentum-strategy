@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ETF动量轮动策略 · 模拟交易</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: #0f1923; color: #e0e0e0; min-height: 100vh;
+}
+/* 顶部横幅 */
+.header {
+    background: linear-gradient(135deg, #1a2a3a, #0d1b2a);
+    border-bottom: 1px solid #1e3a5f;
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.header h1 {
+    font-size: 20px;
+    font-weight: 600;
+    background: linear-gradient(90deg, #4fc3f7, #81c784);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.header .controls { display: flex; gap: 8px; align-items: center; }
+.control-btn {
+    padding: 6px 16px;
+    border: 1px solid #1e3a5f;
+    border-radius: 6px;
+    background: #1a2a3a;
+    color: #b0bec5;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.control-btn:hover { background: #1e3a5f; color: #fff; }
+.control-btn.active { background: #4fc3f7; color: #0d1b2a; border-color: #4fc3f7; }
+.control-btn.danger { border-color: #e57373; color: #e57373; }
+.control-btn.danger:hover { background: #e57373; color: #fff; }
+.speed-badge {
+    font-size: 12px;
+    color: #78909c;
+    padding: 4px 10px;
+    background: #1a2a3a;
+    border-radius: 4px;
+    border: 1px solid #1e3a5f;
+}
+
+/* 主布局 */
+.container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+/* 指标卡片 */
+.card {
+    background: linear-gradient(135deg, #1a2a3a, #162435);
+    border: 1px solid #1e3a5f;
+    border-radius: 12px;
+    padding: 20px;
+    transition: border-color 0.3s;
+}
+.card:hover { border-color: #2a4a6f; }
+.card-label {
+    font-size: 12px;
+    color: #78909c;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+}
+.card-value {
+    font-size: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.card-value.green { color: #81c784; }
+.card-value.red { color: #e57373; }
+.card-value.blue { color: #4fc3f7; }
+.card-value.gold { color: #ffd54f; }
+.card-sub {
+    font-size: 12px;
+    color: #546e7a;
+    margin-top: 4px;
+}
+
+/* 进度条 */
+.progress-bar {
+    height: 4px;
+    background: #1e3a5f;
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+}
+.progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #4fc3f7, #81c784);
+    border-radius: 2px;
+    transition: width 0.5s ease;
+}
+
+/* 图表区域 */
+.chart-section {
+    background: linear-gradient(135deg, #1a2a3a, #162435);
+    border: 1px solid #1e3a5f;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.chart-section h3 {
+    font-size: 14px;
+    color: #78909c;
+    margin-bottom: 12px;
+    font-weight: 500;
+}
+.chart-container { position: relative; height: 300px; }
+
+/* 表格 */
+.table-section {
+    background: linear-gradient(135deg, #1a2a3a, #162435);
+    border: 1px solid #1e3a5f;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+.table-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+}
+.table-header h3 {
+    font-size: 14px;
+    color: #78909c;
+    font-weight: 500;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+th {
+    text-align: left;
+    padding: 10px 12px;
+    color: #546e7a;
+    font-weight: 500;
+    border-bottom: 1px solid #1e3a5f;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+td {
+    padding: 8px 12px;
+    border-bottom: 1px solid #1a2a3a;
+}
+tr:hover td { background: rgba(79, 195, 247, 0.03); }
+.action-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.action-buy { background: rgba(129, 199, 132, 0.15); color: #81c784; }
+.action-sell { background: rgba(229, 115, 115, 0.15); color: #e57373; }
+.action-cash { background: rgba(255, 213, 79, 0.15); color: #ffd54f; }
+.action-hold { background: rgba(79, 195, 247, 0.15); color: #4fc3f7; }
+
+/* 状态指示灯 */
+.status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+}
+.status-running { background: #81c784; animation: pulse 1.5s infinite; }
+.status-paused { background: #ffd54f; }
+.status-stopped { background: #e57373; }
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+/* 响应式 */
+@media (max-width: 768px) {
+    .header { flex-direction: column; gap: 12px; }
+    .header .controls { flex-wrap: wrap; justify-content: center; }
+    .card-value { font-size: 22px; }
+    table { font-size: 12px; }
+    th, td { padding: 6px 8px; }
+}
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: #0d1b2a; }
+::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+    <div>
+        <h1>📈 ETF 动量轮动 · 模拟交易</h1>
+        <div style="margin-top: 4px; font-size: 12px; color: #546e7a;">
+            <span id="statusDisplay"><span class="status-dot status-running"></span>运行中</span>
+        </div>
+    </div>
+    <div class="controls">
+        <button class="control-btn" onclick="togglePause()" id="pauseBtn">⏸ 暂停</button>
+        <button class="control-btn" onclick="changeSpeed()">⚡ 加速</button>
+        <button class="control-btn danger" onclick="if(confirm('确认重启？'))restartSim()">🔄 重启</button>
+        <span class="speed-badge" id="speedDisplay">1x</span>
+    </div>
+</div>
+
+<div class="container">
+    <!-- 进度条 -->
+    <div class="progress-bar" style="margin-bottom: 20px;">
+        <div class="progress-fill" id="progressFill" style="width:0%"></div>
+    </div>
+
+    <!-- 指标卡片 -->
+    <div class="grid" id="metricsGrid">
+        <div class="card">
+            <div class="card-label">当前日期</div>
+            <div class="card-value blue" id="currentDate">--</div>
+            <div class="card-sub">交易日 #<span id="dayNumber">0</span></div>
+        </div>
+        <div class="card">
+            <div class="card-label">总权益</div>
+            <div class="card-value green" id="totalEquity">¥10,000.00</div>
+            <div class="card-sub">初始资金 ¥10,000</div>
+        </div>
+        <div class="card">
+            <div class="card-label">累计收益</div>
+            <div class="card-value gold" id="cumReturn">0.00%</div>
+            <div class="card-sub">年化 <span id="annualReturn">--</span></div>
+        </div>
+        <div class="card">
+            <div class="card-label">当前持仓</div>
+            <div class="card-value" id="currentPosition" style="color:#4fc3f7;">现金</div>
+            <div class="card-sub" id="positionDetail">份额: 0</div>
+        </div>
+        <div class="card">
+            <div class="card-label">最大回撤</div>
+            <div class="card-value red" id="maxDrawdown">0.00%</div>
+            <div class="card-sub">夏普 <span id="sharpeRatio">--</span></div>
+        </div>
+        <div class="card">
+            <div class="card-label">日胜率</div>
+            <div class="card-value blue" id="winRate">--</div>
+            <div class="card-sub">交易 <span id="tradeCount">0</span> 次</div>
+        </div>
+    </div>
+
+    <!-- 权益曲线 -->
+    <div class="chart-section">
+        <h3>📊 权益曲线</h3>
+        <div class="chart-container">
+            <canvas id="equityChart"></canvas>
+        </div>
+    </div>
+
+    <!-- 持仓分布 -->
+    <div class="grid" style="grid-template-columns: 1fr 1fr;">
+        <div class="chart-section">
+            <h3>🍩 持仓分布</h3>
+            <div class="chart-container" style="height:200px;">
+                <canvas id="positionChart"></canvas>
+            </div>
+        </div>
+        <div class="chart-section">
+            <h3>📊 分年收益</h3>
+            <div class="chart-container" style="height:200px;">
+                <canvas id="yearlyChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- 交易记录 -->
+    <div class="table-section">
+        <div class="table-header">
+            <h3>📝 最近交易</h3>
+            <span id="tradeCountLabel" style="font-size:12px;color:#546e7a;">0 笔</span>
+        </div>
+        <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>操作</th>
+                        <th>价格</th>
+                        <th>数量</th>
+                        <th>金额</th>
+                        <th>备注</th>
+                    </tr>
+                </thead>
+                <tbody id="tradeTableBody">
+                    <tr><td colspan="6" style="text-align:center;color:#546e7a;">加载中...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+let equityChart = null;
+let positionChart = null;
+let yearlyChart = null;
+
+// 工具函数
+function fmtMoney(v) {
+    return '¥' + v.toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function fmtPct(v) {
+    return (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+}
+
+function getActionClass(action) {
+    if (action.includes('buy')) return 'action-buy';
+    if (action.includes('sell')) return 'action-sell';
+    if (action === 'to_cash') return 'action-cash';
+    return 'action-hold';
+}
+function getActionLabel(action) {
+    const map = {
+        'buy_cy': '买入创业板', 'buy_nq': '买入纳指',
+        'sell_cy': '卖出创业板', 'sell_nq': '卖出纳指',
+        'to_cash': '转现金', 'hold': '持有'
+    };
+    return map[action] || action;
+}
+
+// 状态更新
+async function updateStatus() {
+    try {
+        const resp = await fetch('/api/status');
+        const data = await resp.json();
+
+        const s = data.state;
+        const l = data.latest;
+        const m = data.metrics;
+
+        // 状态显示
+        const statusEl = document.getElementById('statusDisplay');
+        if (s.running && s.paused) {
+            statusEl.innerHTML = '<span class="status-dot status-paused"></span>已暂停';
+        } else if (s.running) {
+            statusEl.innerHTML = '<span class="status-dot status-running"></span>运行中';
+        } else {
+            statusEl.innerHTML = '<span class="status-dot status-stopped"></span>已完成';
+        }
+
+        // 进度
+        document.getElementById('progressFill').style.width = (s.progress * 100).toFixed(1) + '%';
+
+        // 速度
+        document.getElementById('speedDisplay').textContent = s.speed + 'x';
+
+        // 指标
+        if (l) {
+            document.getElementById('currentDate').textContent = l.date || '--';
+            document.getElementById('dayNumber').textContent = l.day_number || 0;
+
+            const eqEl = document.getElementById('totalEquity');
+            eqEl.textContent = fmtMoney(l.total_equity);
+            eqEl.className = 'card-value ' + (l.total_equity >= 10000 ? 'green' : 'red');
+
+            document.getElementById('cumReturn').textContent = fmtPct(l.cumulative_return);
+
+            const posNames = {'cy': '创业板ETF', 'nq': '纳指ETF', 'cash': '现金'};
+            document.getElementById('currentPosition').textContent = posNames[l.position] || l.position;
+            document.getElementById('positionDetail').textContent =
+                l.position === 'cash' ? '空仓' : `份额: ${l.shares} | 市值: ${fmtMoney(l.holdings_value)}`;
+        }
+
+        // 绩效指标
+        if (m && Object.keys(m).length > 0) {
+            document.getElementById('annualReturn').textContent = m.annual_return ? m.annual_return.toFixed(2) + '%' : '--';
+            document.getElementById('maxDrawdown').textContent = '-' + (m.max_drawdown || 0).toFixed(2) + '%';
+            document.getElementById('sharpeRatio').textContent = m.sharpe || '--';
+            document.getElementById('winRate').textContent = m.win_rate ? m.win_rate.toFixed(1) + '%' : '--';
+            document.getElementById('tradeCount').textContent = data.trade_count || 0;
+            document.getElementById('tradeCountLabel').textContent = (data.trade_count || 0) + ' 笔';
+        }
+    } catch(e) {
+        console.error('Status update error:', e);
+    }
+}
+
+// 权益曲线
+async function updateEquityChart() {
+    try {
+        const resp = await fetch('/api/equity');
+        const data = await resp.json();
+
+        if (!data || data.length === 0) return;
+
+        const labels = data.map(d => d.date);
+        const values = data.map(d => d.equity);
+
+        if (equityChart) {
+            equityChart.data.labels = labels;
+            equityChart.data.datasets[0].data = values;
+            equityChart.update('none');
+            return;
+        }
+
+        const ctx = document.getElementById('equityChart').getContext('2d');
+        equityChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: '总权益',
+                    data: values,
+                    borderColor: '#4fc3f7',
+                    backgroundColor: (ctx) => {
+                        const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 300);
+                        g.addColorStop(0, 'rgba(79, 195, 247, 0.15)');
+                        g.addColorStop(1, 'rgba(79, 195, 247, 0)');
+                        return g;
+                    },
+                    fill: true,
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    tension: 0.1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: '#1a2a3a',
+                        borderColor: '#1e3a5f',
+                        borderWidth: 1,
+                        callbacks: {
+                            label: ctx => fmtMoney(ctx.parsed.y)
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: {
+                            color: '#546e7a',
+                            maxTicksLimit: 12,
+                            font: { size: 10 }
+                        },
+                        grid: { color: 'rgba(30, 58, 95, 0.3)' }
+                    },
+                    y: {
+                        ticks: {
+                            color: '#546e7a',
+                            font: { size: 10 },
+                            callback: v => fmtMoney(v)
+                        },
+                        grid: { color: 'rgba(30, 58, 95, 0.3)' }
+                    }
+                },
+                interaction: {
+                    intersect: false,
+                    mode: 'index'
+                }
+            }
+        });
+    } catch(e) {
+        console.error('Equity chart error:', e);
+    }
+}
+
+// 持仓分布图
+async function updatePositionChart() {
+    try {
+        const resp = await fetch('/api/status');
+        const data = await resp.json();
+        const metrics = data.metrics;
+        if (!metrics || !metrics.positions) return;
+
+        const positions = metrics.positions;
+        const labels = {'cy': '创业板ETF', 'nq': '纳指ETF', 'cash': '现金'};
+        const colors = {'cy': '#81c784', 'nq': '#4fc3f7', 'cash': '#ffd54f'};
+        const total = Object.values(positions).reduce((a, b) => a + b, 0);
+
+        if (positionChart) {
+            const chartData = Object.entries(positions).map(([k, v]) => v);
+            positionChart.data.datasets[0].data = chartData;
+            positionChart.update('none');
+            return;
+        }
+
+        const ctx = document.getElementById('positionChart').getContext('2d');
+        positionChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(positions).map(k => labels[k] || k),
+                datasets: [{
+                    data: Object.entries(positions).map(([k, v]) => v),
+                    backgroundColor: Object.keys(positions).map(k => colors[k] || '#78909c'),
+                    borderColor: '#0f1923',
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: {
+                            color: '#b0bec5',
+                            font: { size: 11 },
+                            padding: 12,
+                            usePointStyle: true
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: '#1a2a3a',
+                        borderColor: '#1e3a5f',
+                        callbacks: {
+                            label: ctx => {
+                                const pct = ((ctx.parsed / total) * 100).toFixed(1);
+                                let label = ctx.label || '';
+                                label += ': ' + ctx.parsed + '天 (' + pct + '%)';
+                                return label;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    } catch(e) {
+        console.error('Position chart error:', e);
+    }
+}
+
+// 交易记录
+async function updateTrades() {
+    try {
+        const resp = await fetch('/api/trades');
+        const data = await resp.json();
+
+        const tbody = document.getElementById('tradeTableBody');
+        if (!data.trades || data.trades.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#546e7a;">暂无交易</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = data.trades.map(t => `
+            <tr>
+                <td style="color:#78909c;font-size:12px;">${t.date}</td>
+                <td><span class="action-badge ${getActionClass(t.action)}">${getActionLabel(t.action)}</span></td>
+                <td>${t.price ? t.price.toFixed(4) : '--'}</td>
+                <td>${t.shares ? t.shares.toFixed(2) : '--'}</td>
+                <td>${t.amount ? fmtMoney(t.amount) : '--'}</td>
+                <td style="color:#546e7a;font-size:12px;">${t.reason}</td>
+            </tr>
+        `).join('');
+    } catch(e) {
+        console.error('Trades update error:', e);
+    }
+}
+
+// 控制
+async function togglePause() {
+    try {
+        const resp = await fetch('/api/status');
+        const data = await resp.json();
+        const paused = data.state.paused;
+        const action = paused ? 'resume' : 'pause';
+        await fetch('/api/control/' + action);
+        document.getElementById('pauseBtn').textContent = paused ? '⏸ 暂停' : '▶ 继续';
+    } catch(e) {
+        console.error('Toggle pause error:', e);
+    }
+}
+
+async function changeSpeed() {
+    try {
+        const resp = await fetch('/api/control/speed');
+        const data = await resp.json();
+        document.getElementById('speedDisplay').textContent = data.speed + 'x';
+    } catch(e) {
+        console.error('Speed change error:', e);
+    }
+}
+
+async function restartSim() {
+    try {
+        await fetch('/api/control/restart');
+        document.getElementById('pauseBtn').textContent = '⏸ 暂停';
+        setTimeout(() => location.reload(), 1000);
+    } catch(e) {
+        console.error('Restart error:', e);
+    }
+}
+
+// 轮询
+async function refresh() {
+    await Promise.all([
+        updateStatus(),
+        updateEquityChart(),
+        updatePositionChart(),
+        updateTrades()
+    ]);
+}
+
+// 启动
+document.addEventListener('DOMContentLoaded', () => {
+    refresh();
+    setInterval(refresh, 2000);
+});
+</script>
+</body>
+</html>
