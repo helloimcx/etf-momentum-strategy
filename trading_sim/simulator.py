@@ -5,12 +5,11 @@ ETF动量轮动策略 — 模拟交易引擎
 基于历史数据回放，加速模拟。
 """
 
-import akshare as ak
+from data_provider import get_merged_data
 import pandas as pd
 import numpy as np
 import sqlite3
 import time
-import json
 import os
 import threading
 from datetime import datetime, timedelta
@@ -22,10 +21,14 @@ LOOKBACK = 21  # 近1月 ≈ 21交易日
 CASH_RETURN_DAILY = 0.0000785  # 年化2%逆回购日收益
 COMMISSION_RATE = 0.0005  # 万0.5
 SIM_SPEED = 20  # 每秒模拟多少个交易日（可调节）
-START_DATE = "20140101"
-END_DATE = "20260508"
+DEFAULT_START_DATE = "20140101"
+DEFAULT_END_DATE = datetime.now().strftime("%Y%m%d")
 CY_CODE = "159915"
 NQ_CODE = "513100"
+
+# 当前模拟使用的日期范围（可动态修改）
+START_DATE = DEFAULT_START_DATE
+END_DATE = DEFAULT_END_DATE
 
 # 全局状态
 sim_state = {
@@ -35,8 +38,19 @@ sim_state = {
     'total_days': 0,
     'speed': SIM_SPEED,
     'progress': 0.0,
-    'error': None
+    'error': None,
+    'start_date': START_DATE,
+    'end_date': END_DATE,
 }
+
+
+def set_date_range(start_date=None, end_date=None):
+    """动态设置模拟的日期范围"""
+    global START_DATE, END_DATE
+    START_DATE = start_date or DEFAULT_START_DATE
+    END_DATE = end_date or datetime.now().strftime("%Y%m%d")
+    sim_state['start_date'] = START_DATE
+    sim_state['end_date'] = END_DATE
 
 
 def init_db():
@@ -83,25 +97,12 @@ def init_db():
 
 
 def load_data():
-    """加载并准备ETF数据"""
+    """加载并准备ETF数据（通过本地缓存层）"""
     print("📥 加载ETF数据...")
-    cy = ak.fund_etf_hist_em(symbol=CY_CODE, period="daily",
-                             start_date=START_DATE, end_date=END_DATE, adjust="qfq")
-    cy = cy[['日期', '开盘', '收盘', '最高', '最低']].rename(
-        columns={'日期': 'date', '开盘': 'open', '收盘': 'close',
-                 '最高': 'high', '最低': 'low'})
+    df = get_merged_data([CY_CODE, NQ_CODE], START_DATE, END_DATE)
 
-    nq = ak.fund_etf_hist_em(symbol=NQ_CODE, period="daily",
-                             start_date=START_DATE, end_date=END_DATE, adjust="qfq")
-    nq = nq[['日期', '开盘', '收盘', '最高', '最低']].rename(
-        columns={'日期': 'date', '开盘': 'open', '收盘': 'close',
-                 '最高': 'high', '最低': 'low'})
-
-    cy['date'] = pd.to_datetime(cy['date'])
-    nq['date'] = pd.to_datetime(nq['date'])
-
-    df = pd.merge(cy, nq, on='date', how='inner', suffixes=('_cy', '_nq'))
-    df = df.sort_values('date').reset_index(drop=True)
+    if df.empty:
+        raise RuntimeError("无法获取ETF数据，请检查网络连接")
 
     # 计算信号
     df['cy_ret_1m'] = df['close_cy'].pct_change(LOOKBACK)
@@ -434,8 +435,9 @@ def get_trade_history(page=0, page_size=50):
     return {'trades': trades, 'total': total, 'page': page, 'page_size': page_size}
 
 
-def start_simulation():
+def start_simulation(start_date=None, end_date=None):
     """启动模拟（在后台线程中运行）"""
+    set_date_range(start_date, end_date)
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('SELECT COUNT(*) FROM portfolio_snapshots')
@@ -444,27 +446,39 @@ def start_simulation():
     max_day = c.fetchone()[0] or 0
     conn.close()
 
-    if count > 20 and max_day >= 2996:
-        # 模拟已完成，直接设置状态
+    # 查询数据量判断是否已完成
+    total_expected = 0
+    try:
+        test_df = get_merged_data([CY_CODE, NQ_CODE], START_DATE, END_DATE)
+        total_expected = len(test_df)
+    except Exception:
+        pass
+
+    if count > 20 and total_expected > 0 and max_day >= total_expected - 1:
         print(f"✅ 模拟已完成（{count}条快照），直接展示结果")
-        sim_state['total_days'] = 2997
+        sim_state['total_days'] = total_expected
         sim_state['current_day_idx'] = max_day
         sim_state['progress'] = 1.0
         sim_state['running'] = False
         return None
 
     if count > 20:
-        # 部分完成，恢复模拟
-        print(f"📦 数据库已有 {count} 条快照（到第{max_day}天），跳过数据加载...")
-        import pandas as pd
-        total = max(2997, max_day + 100)
-        dummy = pd.DataFrame({
-            'date': pd.date_range('2014-01-02', periods=total, freq='B'),
-            'close_cy': 1.0, 'close_nq': 1.0,
-            'ret_cy': 0.0, 'ret_nq': 0.0,
-            'signal': 'cash'
-        })
-        t = threading.Thread(target=run_simulation, args=(dummy,), daemon=True)
+        # 部分完成或数据已更新，需要重新加载
+        print(f"📦 数据库已有 {count} 条快照（到第{max_day}天），重新加载数据...")
+        try:
+            data = load_data()
+        except Exception as e:
+            print(f"❌ 数据加载失败: {e}")
+            sim_state['running'] = False
+            sim_state['error'] = f'数据加载失败: {e}'
+            return None
+        # 清空旧快照，用新数据重新模拟
+        conn2 = sqlite3.connect(DB_PATH)
+        conn2.execute('DELETE FROM portfolio_snapshots')
+        conn2.execute('DELETE FROM trades')
+        conn2.commit()
+        conn2.close()
+        t = threading.Thread(target=run_simulation, args=(data,), daemon=True)
         t.start()
         return t
 

@@ -50,6 +50,28 @@ body {
     border-radius: 4px;
     border: 1px solid #1e3a5f;
 }
+.date-input {
+    font-size: 12px;
+    color: #b0bec5;
+    padding: 5px 8px;
+    background: #1a2a3a;
+    border: 1px solid #1e3a5f;
+    border-radius: 4px;
+    outline: none;
+    width: 130px;
+    font-family: monospace;
+}
+.date-input:focus { border-color: #4fc3f7; }
+.date-label {
+    font-size: 11px;
+    color: #546e7a;
+    margin-right: 4px;
+}
+.date-sep {
+    color: #546e7a;
+    margin: 0 4px;
+    font-size: 13px;
+}
 
 /* 主布局 */
 .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
@@ -214,6 +236,11 @@ tr:hover td { background: rgba(79, 195, 247, 0.03); }
         </div>
     </div>
     <div class="controls">
+        <span class="date-label">起始</span>
+        <input type="date" id="startDate" class="date-input" value="2014-01-01">
+        <span class="date-sep">~</span>
+        <span class="date-label">结束</span>
+        <input type="date" id="endDate" class="date-input">
         <button class="control-btn" onclick="togglePause()" id="pauseBtn">⏸ 暂停</button>
         <button class="control-btn" onclick="changeSpeed()">⚡ 加速</button>
         <button class="control-btn danger" onclick="if(confirm('确认重启？'))restartSim()">🔄 重启</button>
@@ -596,11 +623,31 @@ async function changeSpeed() {
 
 async function restartSim() {
     try {
-        await fetch('/api/control/restart');
+        const start = document.getElementById('startDate').value.replace(/-/g, '');
+        const end = document.getElementById('endDate').value.replace(/-/g, '');
+        await fetch('/api/control/restart', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({start_date: start, end_date: end})
+        });
         document.getElementById('pauseBtn').textContent = '⏸ 暂停';
         setTimeout(() => location.reload(), 1000);
     } catch(e) {
         console.error('Restart error:', e);
+    }
+}
+
+// 加载当前配置
+async function loadConfig() {
+    try {
+        const resp = await fetch('/api/config');
+        const cfg = await resp.json();
+        const sd = cfg.start_date;
+        const ed = cfg.end_date;
+        if (sd) document.getElementById('startDate').value = sd.slice(0,4)+'-'+sd.slice(4,6)+'-'+sd.slice(6,8);
+        if (ed) document.getElementById('endDate').value = ed.slice(0,4)+'-'+ed.slice(4,6)+'-'+ed.slice(6,8);
+    } catch(e) {
+        console.error('Config load error:', e);
     }
 }
 
@@ -616,6 +663,7 @@ async function refresh() {
 
 // 启动
 document.addEventListener('DOMContentLoaded', () => {
+    loadConfig();
     refresh();
     setInterval(refresh, 2000);
 });

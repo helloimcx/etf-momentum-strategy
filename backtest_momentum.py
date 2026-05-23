@@ -4,7 +4,10 @@
 核心逻辑：每天14:50，看近1月涨幅，谁强买谁，都不行空仓。
 """
 
-import akshare as ak
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'trading_sim'))
+from data_provider import get_etf_data, get_merged_data
 import pandas as pd
 import numpy as np
 import matplotlib
@@ -18,20 +21,12 @@ warnings.filterwarnings('ignore')
 # ============ 1. 获取数据 ============
 print("📥 获取数据...")
 start = "20140101"
-end = "20260508"
+end = pd.Timestamp.now().strftime("%Y%m%d")
 
-# 创业板ETF
-cy = ak.fund_etf_hist_em(symbol="159915", period="daily", start_date=start, end_date=end, adjust="qfq")
-cy = cy[['日期', '收盘']].rename(columns={'日期': 'date', '收盘': 'cy_close'})
-cy['date'] = pd.to_datetime(cy['date'])
+df = get_merged_data(["159915", "513100"], start, end)
 
-# 纳指ETF
-nq = ak.fund_etf_hist_em(symbol="513100", period="daily", start_date=start, end_date=end, adjust="qfq")
-nq = nq[['日期', '收盘']].rename(columns={'日期': 'date', '收盘': 'nq_close'})
-nq['date'] = pd.to_datetime(nq['date'])
-
-# 合并
-df = pd.merge(cy, nq, on='date', how='inner').sort_values('date').reset_index(drop=True)
+# 重命名为回测脚本使用的列名
+df = df.rename(columns={'close_cy': 'cy_close', 'close_nq': 'nq_close'})
 print(f"  数据集: {df['date'].min()} ~ {df['date'].max()}, {len(df)} 个交易日")
 
 # ============ 2. 计算信号 ============
@@ -205,7 +200,7 @@ ax1.plot(dates, nav_cy, label='创业板ETF(159915)', color='#2ECC71', linewidth
 ax1.plot(dates, nav_nq, label='纳指ETF(513100)', color='#3498DB', linewidth=1.5, alpha=0.8)
 ax1.plot(dates, nav_eq, label='等权持有', color='#9B59B6', linewidth=1.5, alpha=0.7, linestyle='--')
 ax1.set_ylabel('净值', fontsize=12)
-ax1.set_title('动量轮动策略回测 (2014.01 - 2026.05) —— 创业板ETF vs 纳指ETF', fontsize=16, fontweight='bold', color='#2C3E50')
+ax1.set_title(f'动量轮动策略回测 ({start[:4]}.{start[4:6]} - {end[:4]}.{end[4:6]}) —— 创业板ETF vs 纳指ETF', fontsize=16, fontweight='bold', color='#2C3E50')
 ax1.legend(fontsize=11, loc='upper left')
 ax1.grid(True, alpha=0.3)
 ax1.set_yscale('log')
@@ -273,7 +268,7 @@ ax_metrics.text(0.5, 0.5, metrics_text, transform=ax_metrics.transAxes,
                 bbox=dict(boxstyle='round,pad=0.5', facecolor='#2C3E50', alpha=0.08))
 
 plt.tight_layout(pad=2.5, rect=[0, 0, 1, 0.93])
-output_path = '/home/ubuntu/backtest_momentum.png'
+output_path = os.path.join(os.path.dirname(__file__), 'backtest_momentum.png')
 plt.savefig(output_path, dpi=150, bbox_inches='tight')
 print(f"✅ 图表已保存: {output_path}")
 
